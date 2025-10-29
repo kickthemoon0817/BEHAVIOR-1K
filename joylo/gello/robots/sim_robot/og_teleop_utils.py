@@ -53,23 +53,22 @@ def get_task_relevant_room_types(activity_name):
 def augment_rooms(relevant_rooms, scene_model, task_name):
     """
     Augment the list of relevant rooms by adding dependent rooms that need to be loaded together.
-    
+
     Args:
         relevant_rooms: List of room types that are initially relevant
         scene_model: The scene model being used
         task_name: Name of the task being used
-        
+
     Returns:
         Augmented list of room types including all dependencies
     """
 
-    
     # Get dependencies for current scene
     scene_dependencies = ROOM_DEPENDENCIES[scene_model]
-    
+
     # Create a copy of the original list to avoid modifying it during iteration
     augmented_rooms = relevant_rooms.copy()
-    
+
     # Check each relevant room for dependencies
     for room in relevant_rooms:
         if room in scene_dependencies:
@@ -82,7 +81,7 @@ def augment_rooms(relevant_rooms, scene_model, task_name):
     augmented_rooms += TASK_SPECIFIC_EXTRA_ROOMS.get(task_name, dict()).get(scene_model, [])
     # Remove redundancies
     augmented_rooms = list(set(augmented_rooms))
-    
+
     return augmented_rooms
 
 
@@ -934,36 +933,41 @@ def setup_task_visualizers(task_relevant_objects, scene):
     
     return task_visualizers
 
-def setup_ghost_robot(scene, task_cfg=None):
+def setup_ghost_robot(scene, task_cfg=None, robot_type=None):
     """
     Set up a ghost robot for visualization
-    
+
     Args:
         scene: Scene object
         task_cfg: Dictionary of task configuration (optional)
-        
+        robot_type: Type of robot to use (optional, defaults to ROBOT_TYPE from config)
+
     Returns:
         object: Ghost robot object
-    """    
+    """
+    # Use provided robot_type or fall back to default
+    if robot_type is None:
+        robot_type = ROBOT_TYPE
+
     # NOTE: Add ghost robot, but don't register it
     ghost = USDObject(
-        name="ghost", 
-        usd_path=os.path.join(get_dataset_path("omnigibson-robot-assets"), f"models/{ROBOT_TYPE.lower()}/usd/{ROBOT_TYPE.lower()}.usda"), 
-        visual_only=True, 
+        name="ghost",
+        usd_path=os.path.join(get_dataset_path("omnigibson-robot-assets"), f"models/{robot_type.lower()}/usd/{robot_type.lower()}.usda"),
+        visual_only=True,
         position=(task_cfg is not None and task_cfg["robot_start_position"]) or [0.0, 0.0, 0.0],
         orientation=(task_cfg is not None and task_cfg["robot_start_orientation"]) or [0.0, 0.0, 0.0, 1.0],
     )
     scene.add_object(ghost, register=False)
-    
+
     # Set ghost color
     for mat in ghost.materials:
         mat.diffuse_texture = ""
         mat.diffuse_color_constant = th.tensor([0.8, 0.0, 0.0], dtype=th.float32)
-    
+
     # Hide all links initially
     for link in ghost.links.values():
         link.visible = False
-        
+
     return ghost
 
 
@@ -1029,7 +1033,7 @@ def setup_ghost_robot_info(ghost, robot):
         robot_arm_dof = 6
     else:
         raise ValueError(f"Unknown robot type: {type(robot)}")
-    
+
     # Aggregate joint indices for the ghost robot
     joint_keys_list = list(ghost.joints.keys())
     arm_action_idxs = []
@@ -1039,15 +1043,15 @@ def setup_ghost_robot_info(ghost, robot):
         for i in range(robot_arm_dof):
             arm_joint_idxs.append(joint_keys_list.index(f"{arm}_arm_joint{i+1}"))
             arm_action_idxs.append(robot.arm_action_idx[arm][i])
-        for i in range(2):
-            finger_name = f"{arm}_gripper_finger_joint{i+1}"
-            if not ghost.joints[finger_name].is_mimic_joint:
+        # Use the robot's finger_joint_names property to get the correct joint names
+        for finger_name in robot.finger_joint_names[arm]:
+            if finger_name in ghost.joints and not ghost.joints[finger_name].is_mimic_joint:
                 finger_joint_idxs.append(joint_keys_list.index(finger_name))
-    
+
     torso_joint_idxs = []
     for i in range(4):
         torso_joint_idxs.append(joint_keys_list.index(f"torso_joint{i+1}"))
-                    
+
     ghost_info = {
         "arm_action_idxs": th.tensor(arm_action_idxs, dtype=th.int),
         "arm_joint_idxs": th.tensor(arm_joint_idxs, dtype=th.int),
@@ -1058,7 +1062,7 @@ def setup_ghost_robot_info(ghost, robot):
         "left_links": [link for link_name, link in ghost.links.items() if link_name.startswith("left")],
         "right_links": [link for link_name, link in ghost.links.items() if link_name.startswith("right")],
     }
-    
+
     return ghost_info
 
 
@@ -1288,17 +1292,22 @@ def load_available_tasks():
         return {}
 
 
-def generate_basic_environment_config(task_name=None, task_cfg=None):
+def generate_basic_environment_config(task_name=None, task_cfg=None, robot_type=None):
     """
     Generate a basic environment configuration
-    
+
     Args:
         task_name (str): Name of the task (optional)
         task_cfg: Dictionary of task config (optional)
-        
+        robot_type: Type of robot to use (optional, defaults to ROBOT_TYPE from config)
+
     Returns:
         dict: Environment configuration
     """
+    # Use provided robot_type or fall back to default
+    if robot_type is None:
+        robot_type = ROBOT_TYPE
+
     cfg = {
         "env": {
             "action_frequency": 30,
@@ -1306,32 +1315,32 @@ def generate_basic_environment_config(task_name=None, task_cfg=None):
             "physics_frequency": 120,
             "external_sensors": [
                 get_camera_config(
-                    name="external_sensor0", 
-                    relative_prim_path=f"/controllable__{ROBOT_TYPE.lower()}__{ROBOT_NAME}/base_link/external_sensor0", 
-                    position=EXTERNAL_CAMERA_CONFIGS["external_sensor0"]["position"], 
-                    orientation=EXTERNAL_CAMERA_CONFIGS["external_sensor0"]["orientation"], 
+                    name="external_sensor0",
+                    relative_prim_path=f"/controllable__{robot_type.lower()}__{ROBOT_NAME}/base_link/external_sensor0",
+                    position=EXTERNAL_CAMERA_CONFIGS["external_sensor0"]["position"],
+                    orientation=EXTERNAL_CAMERA_CONFIGS["external_sensor0"]["orientation"],
                     resolution=RESOLUTION
                 ),
             ],
         },
     }
-    
+
     if VIEWING_MODE == ViewingMode.MULTI_VIEW_1:
         cfg["env"]["external_sensors"].append(
             get_camera_config(
-                name="external_sensor1", 
-                relative_prim_path=f"/controllable__{ROBOT_TYPE.lower()}__{ROBOT_NAME}/base_link/external_sensor1", 
-                position=EXTERNAL_CAMERA_CONFIGS["external_sensor1"]["position"], 
-                orientation=EXTERNAL_CAMERA_CONFIGS["external_sensor1"]["orientation"], 
+                name="external_sensor1",
+                relative_prim_path=f"/controllable__{robot_type.lower()}__{ROBOT_NAME}/base_link/external_sensor1",
+                position=EXTERNAL_CAMERA_CONFIGS["external_sensor1"]["position"],
+                orientation=EXTERNAL_CAMERA_CONFIGS["external_sensor1"]["orientation"],
                 resolution=RESOLUTION
             )
         )
         cfg["env"]["external_sensors"].append(
             get_camera_config(
-                name="external_sensor2", 
-                relative_prim_path=f"/controllable__{ROBOT_TYPE.lower()}__{ROBOT_NAME}/base_link/external_sensor2", 
-                position=EXTERNAL_CAMERA_CONFIGS["external_sensor2"]["position"], 
-                orientation=EXTERNAL_CAMERA_CONFIGS["external_sensor2"]["orientation"], 
+                name="external_sensor2",
+                relative_prim_path=f"/controllable__{robot_type.lower()}__{ROBOT_NAME}/base_link/external_sensor2",
+                position=EXTERNAL_CAMERA_CONFIGS["external_sensor2"]["position"],
+                orientation=EXTERNAL_CAMERA_CONFIGS["external_sensor2"]["orientation"],
                 resolution=RESOLUTION
             )
         )
@@ -1481,22 +1490,27 @@ def generate_basic_environment_config(task_name=None, task_cfg=None):
     return cfg
 
 
-def generate_robot_config(task_name=None, task_cfg=None):
+def generate_robot_config(task_name=None, task_cfg=None, robot_type=None):
     """
     Generate robot configuration
-    
+
     Args:
         task_name: Name of the task (optional)
         task_cfg: Dictionary of task config (optional)
-        
+        robot_type: Type of robot to use (optional, defaults to ROBOT_TYPE from config)
+
     Returns:
         dict: Robot configuration
     """
+    # Use provided robot_type or fall back to default
+    if robot_type is None:
+        robot_type = ROBOT_TYPE
+
     # Create a copy of the controller config to avoid modifying the original
     controller_config = {k: v.copy() for k, v in R1_CONTROLLER_CONFIG.items()}
     
     robot_config = {
-        "type": ROBOT_TYPE,
+        "type": robot_type,
         "name": ROBOT_NAME,
         "action_normalize": False,
         "controller_config": controller_config,
@@ -1514,23 +1528,23 @@ def generate_robot_config(task_name=None, task_cfg=None):
             },
         },
     }
-    
+
     # Override position and orientation for tasks
     if task_name is not None and task_cfg is not None:
         robot_config["position"] = task_cfg["robot_start_position"]
         robot_config["orientation"] = task_cfg["robot_start_orientation"]
-    
+
     # Add reset joint positions
-    joint_pos = ROBOT_RESET_JOINT_POS[ROBOT_TYPE].clone()
-    
+    joint_pos = ROBOT_RESET_JOINT_POS[robot_type].clone()
+
     # NOTE: Fingers MUST start open, or else generated AG spheres will be spawned incorrectly
     joint_pos[-4:] = 0.05
-    
+
     # Update trunk qpos as well
     joint_pos[6:10] = infer_torso_qpos_from_trunk_translate(DEFAULT_TRUNK_TRANSLATE)
-    
+
     robot_config["reset_joint_pos"] = joint_pos
-    
+
     return robot_config
 
 
@@ -1543,26 +1557,26 @@ class SignalChangeDetector:
     def __init__(self, debounce_time=0.5):
         """
         A very simple signal change detector for stable signals that only change infrequently.
-        
+
         Args:
             debounce_time: Minimum time (seconds) between detected changes
         """
         self.current_state = None
         self.last_change_time = 0
         self.debounce_time = debounce_time
-    
+
     def reset(self):
         """Reset the detector to initial state"""
         self.current_state = None
         self.last_change_time = 0
-        
+
     def process_sample(self, sample):
         """
         Process a new sample and detect if a change occurred.
-        
+
         Args:
             sample: The signal value (1 or -1)
-            
+
         Returns:
             bool: True if a change was detected, False otherwise
         """
@@ -1570,16 +1584,16 @@ class SignalChangeDetector:
         if self.current_state is None:
             self.current_state = sample
             return False
-        
+
         # Check if enough time has passed since last change
         current_time = time.time()
         if current_time - self.last_change_time < self.debounce_time:
             return False
-        
+
         # Check for state change
         if sample != self.current_state:
             self.current_state = sample
             self.last_change_time = current_time
             return True
-            
+
         return False
