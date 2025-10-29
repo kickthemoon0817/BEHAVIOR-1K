@@ -40,19 +40,28 @@ class DynamixelRobotConfig:
     gripper_config: Tuple[int, int, int]
     """The gripper config of GELLO. This is a tuple of (gripper_joint_id, degrees in open_position, degrees in closed_position)."""
 
+    port: str = "/dev/ttyUSB0"
+    """The port to connect to the Dynamixel servos."""
+
+    baudrate: int = 2000000
+    """The baudrate for communication with the Dynamixel servos."""
+
     def __post_init__(self):
         assert len(self.joint_ids) == len(self.joint_offsets)
         assert len(self.joint_ids) == len(self.joint_signs)
 
     def make_robot(
-        self, port: str = "/dev/ttyUSB0", start_joints: Optional[np.ndarray] = None
+        self, port: Optional[str] = None, start_joints: Optional[np.ndarray] = None, baudrate: Optional[int] = None
     ) -> DynamixelRobot:
+        # FIXME: real=True is hard-coded, which prevents using FakeDynamixelDriver.
+        # This should be configurable to allow testing with fake drivers.
         return DynamixelRobot(
             joint_ids=self.joint_ids,
             joint_offsets=list(self.joint_offsets),
             real=True,
             joint_signs=list(self.joint_signs),
-            port=port,
+            port=port if port is not None else self.port,
+            baudrate=baudrate if baudrate is not None else self.baudrate,
             gripper_config=self.gripper_config,
             start_joints=start_joints,
         )

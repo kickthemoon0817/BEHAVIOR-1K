@@ -36,13 +36,13 @@ class Args:
     robot_type: str = None  # only needed for quest agent or spacemouse agent
     hz: int = 100
     start_joints: Optional[Tuple[float, ...]] = None
-    
+
     # Specify which robot to use: 'r1' or 'r1pro'
     gello_model: Literal["r1", "r1pro"] = "r1pro"
-    
+
     # Joint config defaults will be set based on gello_model
     joint_config_file: Optional[str] = None
-    
+
     gello_port: Optional[str] = None
     mock: bool = False
     damping_motor_kp: float = 0.3
@@ -61,7 +61,7 @@ def main(args):
             args.joint_config_file = "joint_config_panda_pro.yaml"
         else:
             raise ValueError(f"Unsupported gello model {args.gello_model}")
-    
+
     if args.mock:
         robot_client = PrintRobot(8, dont_print=True)
         camera_clients = {}
@@ -94,7 +94,7 @@ def main(args):
             raise ValueError(
                 "No gello port found, please specify one or plug in gello"
             )
-        
+
     # Read joint config from yaml
     # Update for the gello you are using
     with open(f"{REPO_DIR}/configs/{args.joint_config_file}", "r") as file:
@@ -107,12 +107,14 @@ def main(args):
         num_motors = 18
     else:
         raise ValueError(f"Unsupported gello model {args.gello_model}")
-        
+
     dynamixel_config = DynamixelRobotConfig(
         joint_ids=tuple(np.arange(num_motors).tolist()),
         joint_offsets=[np.deg2rad(x) for x in joint_config['joints']['offsets']],
         joint_signs=joint_config['joints']['signs'],
         gripper_config=None,  # (8, 202, 152),
+        port="/dev/ttyUSB0",    # Adjust the port according to Dynamixel Wizard
+        baudrate=57600,         # Adjust the baudrate according to Dynamixel Wizard; 57600 is the default for XL330-M288-T motor
     )
 
     # Set appropriate default start_joints based on robot model
@@ -177,7 +179,7 @@ def main(args):
         )
     else:
         raise ValueError(f"Unsupported gello model {args.gello_model}")
-        
+
     agent_parts = [arm_agent]
     if base_trunk_gripper_agent is not None:
         agent_parts.append(base_trunk_gripper_agent)
@@ -197,7 +199,7 @@ def main(args):
     print_color(f"\t Left Joystick (not pressed): Translate the robot base", color="magenta", attrs=("bold",))
     print_color(f"\t Right Joystick: Rotate the robot base + tilt the trunk torso", color="magenta", attrs=("bold",))
     print_color(f"\t Up / Down Button: Raise / Lower the trunk torso", color="magenta", attrs=("bold",))
-    
+
     # Lock behavior is slightly different between models
     if args.gello_model == "r1":
         print_color(f"\t L / R: Lock the lower two wrist joints while leaving the upper joints free", color="magenta", attrs=("bold",))
@@ -205,7 +207,7 @@ def main(args):
         print_color(f"\t L / R: Lock the lower three wrist joints while leaving the upper joints free", color="magenta", attrs=("bold",))
     else:
         raise ValueError(f"Unsupported gello model {args.gello_model}")
-        
+
     print_color(f"\t - / +: Lock the upper joints while leaving the lower wrist roll joint free.\n\t\tThe wrist pose will NOT be tracked while held.", color="magenta", attrs=("bold",))
     print_color(f"\t Y: Move the robot towards its reset pose", color="magenta", attrs=("bold",))
     print_color(f"\t B: Toggle camera", color="magenta", attrs=("bold",))
