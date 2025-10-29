@@ -78,12 +78,12 @@ class OGRobotServer:
         assert robot in SUPPORTED_ROBOTS, f"Robot {robot} is not supported by GELLO! Supported robots: {SUPPORTED_ROBOTS}"
 
         if config is None:
-            cfg = utils.generate_basic_environment_config(self.task_name, self.task_cfg)
+            cfg = utils.generate_basic_environment_config(self.task_name, self.task_cfg, robot_type=robot)
         else:
             # Load config from file
             cfg = parse_config(config)
 
-        robot_config = utils.generate_robot_config(self.task_name, self.task_cfg)
+        robot_config = utils.generate_robot_config(self.task_name, self.task_cfg, robot_type=robot)
         cfg["robots"] = [robot_config]
 
         if self.task_name is not None and partial_load:
@@ -94,10 +94,10 @@ class OGRobotServer:
 
         self.env = og.Environment(configs=cfg)
         self.robot = self.env.robots[0]
-        
+
         self.ghosting = ghosting
         if self.ghosting:
-            self.ghost = utils.setup_ghost_robot(self.env.scene, self.task_cfg)
+            self.ghost = utils.setup_ghost_robot(self.env.scene, self.task_cfg, robot_type=robot)
             og.sim.step() # Initialize ghost robot
             self._ghost_appear_counter = {arm: 0 for arm in self.robot.arm_names}
             self.ghost_info = utils.setup_ghost_robot_info(self.ghost, self.robot)
@@ -379,30 +379,30 @@ class OGRobotServer:
     def command_joint_state(self, joint_state: th.tensor, component=None) -> None:
         """
         Command the robot to a joint state
-        
+
         Args:
             joint_state: Target joint state
             component: Which component to control (optional)
         """
-        # If R1, process manually
         state = joint_state.clone()
-        if isinstance(self.robot, R1) and not isinstance(self.robot, R1Pro):
-            # [ 6DOF left arm, 6DOF right arm, 3DOF base, 2DOF trunk (z, ry), 2DOF gripper, -, +, X, Y, B, A, home, left arrow, right arrow buttons]
-            start_idx = 0
-            for component, dim in zip(
-                    ("left_arm", "right_arm", "base", "trunk", "left_gripper", "right_gripper", "button_-", "button_+", "button_x", "button_y", "button_b", "button_a", "button_capture", "button_home", "button_left", "button_right"),
-                    (6, 6, 3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
-            ):
-                if start_idx >= len(state):
-                    break
-                self._joint_cmd[component] = state[start_idx: start_idx + dim]
-                start_idx += dim
-        elif isinstance(self.robot, R1Pro):
+        if isinstance(self.robot, R1Pro):
             # [ 7DOF left arm, 7DOF right arm, 3DOF base, 2DOF trunk (z, ry), 2DOF gripper, -, +, X, Y, B, A, home, left arrow, right arrow buttons]
             start_idx = 0
             for component, dim in zip(
                     ("left_arm", "right_arm", "base", "trunk", "left_gripper", "right_gripper", "button_-", "button_+", "button_x", "button_y", "button_b", "button_a", "button_capture", "button_home", "button_left", "button_right"),
                     (7, 7, 3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+            ):
+                if start_idx >= len(state):
+                    break
+                self._joint_cmd[component] = state[start_idx: start_idx + dim]
+                start_idx += dim
+        # If R1, process manually
+        elif isinstance(self.robot, R1):
+            # [ 6DOF left arm, 6DOF right arm, 3DOF base, 2DOF trunk (z, ry), 2DOF gripper, -, +, X, Y, B, A, home, left arrow, right arrow buttons]
+            start_idx = 0
+            for component, dim in zip(
+                    ("left_arm", "right_arm", "base", "trunk", "left_gripper", "right_gripper", "button_-", "button_+", "button_x", "button_y", "button_b", "button_a", "button_capture", "button_home", "button_left", "button_right"),
+                    (6, 6, 3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
             ):
                 if start_idx >= len(state):
                     break
